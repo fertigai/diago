@@ -666,23 +666,23 @@ func (d *DialogClientSession) readSIPInfoDTMF(req *sip.Request, tx sip.ServerTra
 	return tx.Respond(sip.NewResponseFromRequest(req, sip.StatusNotAcceptable, "Not Acceptable", nil))
 }
 
-func (d *DialogClientSession) Hold(ctx context.Context) error {
+func (d *DialogClientSession) Hold(ctx context.Context, headers ...sip.Header) error {
 	mediaHanshaker := d.mediaHanshakerLocked()
 	if mediaHanshaker == nil {
 		return fmt.Errorf("dialog media is not initialized")
 	}
-	if err := d.reInviteMode(ctx, mediaHanshaker, sdp.ModeSendonly); err != nil {
+	if err := d.reInviteMode(ctx, mediaHanshaker, sdp.ModeSendonly, headers...); err != nil {
 		return err
 	}
 	return nil
 }
 
-func (d *DialogClientSession) Unhold(ctx context.Context) error {
+func (d *DialogClientSession) Unhold(ctx context.Context, headers ...sip.Header) error {
 	mediaHanshaker := d.mediaHanshakerLocked()
 	if mediaHanshaker == nil {
 		return fmt.Errorf("dialog media is not initialized")
 	}
-	if err := d.reInviteMode(ctx, mediaHanshaker, sdp.ModeSendrecv); err != nil {
+	if err := d.reInviteMode(ctx, mediaHanshaker, sdp.ModeSendrecv, headers...); err != nil {
 		return err
 	}
 	return nil
@@ -692,6 +692,7 @@ func (d *DialogClientSession) reInviteMode(
 	ctx context.Context,
 	mediaHanshaker mediaHanshaker,
 	mode string,
+	headers ...sip.Header,
 ) error {
 	sdp, err := mediaHanshaker.onLocalSDP(ctx, false, mode)
 	if err != nil {
@@ -708,6 +709,9 @@ func (d *DialogClientSession) reInviteMode(
 	req := sip.NewRequest(sip.INVITE, contact.Address)
 	req.AppendHeader(d.InviteRequest.Contact())
 	req.AppendHeader(sip.NewHeader("Content-Type", "application/sdp"))
+	for _, h := range headers {
+		req.AppendHeader(h)
+	}
 	req.SetBody(sdp)
 
 	res, err := d.reInviteDo(ctx, req)
