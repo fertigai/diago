@@ -588,27 +588,27 @@ func (d *DialogServerSession) readSIPInfoDTMF(req *sip.Request, tx sip.ServerTra
 	// }
 }
 
-func (d *DialogServerSession) Hold(ctx context.Context) error {
+func (d *DialogServerSession) Hold(ctx context.Context, headers ...sip.Header) error {
 	d.dialogCallbacks.mu.Lock()
 	mediaHanshaker := d.mediaHanshaker
 	d.dialogCallbacks.mu.Unlock()
 	if mediaHanshaker == nil {
 		return fmt.Errorf("dialog media is not initialized")
 	}
-	if err := d.reInviteMode(ctx, mediaHanshaker, sdp.ModeSendonly); err != nil {
+	if err := d.reInviteMode(ctx, mediaHanshaker, sdp.ModeSendonly, headers...); err != nil {
 		return err
 	}
 	return nil
 }
 
-func (d *DialogServerSession) Unhold(ctx context.Context) error {
+func (d *DialogServerSession) Unhold(ctx context.Context, headers ...sip.Header) error {
 	d.dialogCallbacks.mu.Lock()
 	mediaHanshaker := d.mediaHanshaker
 	d.dialogCallbacks.mu.Unlock()
 	if mediaHanshaker == nil {
 		return fmt.Errorf("dialog media is not initialized")
 	}
-	if err := d.reInviteMode(ctx, mediaHanshaker, sdp.ModeSendrecv); err != nil {
+	if err := d.reInviteMode(ctx, mediaHanshaker, sdp.ModeSendrecv, headers...); err != nil {
 		return err
 	}
 	return nil
@@ -618,6 +618,7 @@ func (d *DialogServerSession) reInviteMode(
 	ctx context.Context,
 	mediaHanshaker mediaHanshaker,
 	mode string,
+	headers ...sip.Header,
 ) error {
 	sdp, err := mediaHanshaker.onLocalSDP(ctx, false, mode)
 	if err != nil {
@@ -633,6 +634,9 @@ func (d *DialogServerSession) reInviteMode(
 
 	req := sip.NewRequest(sip.INVITE, contact.Address)
 	req.AppendHeader(sip.NewHeader("Content-Type", "application/sdp"))
+	for _, h := range headers {
+		req.AppendHeader(h)
+	}
 	req.SetBody(sdp)
 
 	res, err := d.reInviteDo(ctx, req)
