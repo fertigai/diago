@@ -54,13 +54,14 @@ func (d *dialogCallbacks) mediaHanshakerLocked() mediaHanshaker {
 	return d.mediaHanshaker
 }
 
+// setRemoteContact keeps the current remote target if contact is nil:
+// https://datatracker.ietf.org/doc/html/rfc3261#section-12.2.1.2
 func (d *dialogCallbacks) setRemoteContact(contact *sip.ContactHeader) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	if contact == nil {
-		d.remoteContactTarget = nil
 		return
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.remoteContactTarget = contact.Clone()
 }
 
