@@ -473,6 +473,10 @@ func (d *DialogClientSession) ReInvite(ctx context.Context) error {
 	if mediaHanshaker == nil {
 		return fmt.Errorf("dialog media is not initialized")
 	}
+	contact := d.RemoteContact()
+	if contact == nil {
+		return sipgo.ErrDialogInviteNoContact
+	}
 	sdp, err := mediaHanshaker.onLocalSDP(ctx, false, "")
 	if err != nil {
 		return err
@@ -483,7 +487,6 @@ func (d *DialogClientSession) ReInvite(ctx context.Context) error {
 			d.dialogCallbacks.abortMedia()
 		}
 	}()
-	contact := d.RemoteContact()
 
 	req := sip.NewRequest(sip.INVITE, contact.Address)
 	req.AppendHeader(d.InviteRequest.Contact())
@@ -536,8 +539,12 @@ func (d *DialogClientSession) reInviteDo(ctx context.Context, req *sip.Request) 
 			}
 		}
 
-		// Now do ACK on new Contact
-		if err := d.ack(ctx, res.Contact().Address, nil); err != nil {
+		// Now do ACK on new Contact, or on the current remote target if there is none
+		target := req.Recipient
+		if contact := res.Contact(); contact != nil {
+			target = contact.Address
+		}
+		if err := d.ack(ctx, target, nil); err != nil {
 			return res, err
 		}
 
@@ -552,6 +559,9 @@ func (d *DialogClientSession) reInviteKeepAlive(ctx context.Context) error {
 		return fmt.Errorf("dialog media is not initialized")
 	}
 	contact := d.RemoteContact()
+	if contact == nil {
+		return sipgo.ErrDialogInviteNoContact
+	}
 
 	req := sip.NewRequest(sip.INVITE, contact.Address)
 	req.AppendHeader(d.InviteRequest.Contact())
@@ -587,12 +597,19 @@ type ReferClientOptions struct {
 
 func (d *DialogClientSession) ReferOptions(ctx context.Context, referTo sip.Uri, opts ReferClientOptions) error {
 	cont := d.RemoteContact()
+	if cont == nil {
+		return sipgo.ErrDialogInviteNoContact
+	}
+	referredBy := cont
+	if c := d.InviteResponse.Contact(); c != nil {
+		referredBy = c
+	}
 	d.dialogCallbacks.mu.Lock()
 	if opts.OnNotify != nil {
 		d.onReferNotify = opts.OnNotify
 	}
 	d.dialogCallbacks.mu.Unlock()
-	return dialogRefer(ctx, d, cont.Address, referTo, d.InviteResponse.Contact().Address, opts.Headers...)
+	return dialogRefer(ctx, d, cont.Address, referTo, referredBy.Address, opts.Headers...)
 }
 
 func (d *DialogClientSession) handleReferNotify(req *sip.Request, tx sip.ServerTransaction) {
@@ -694,6 +711,10 @@ func (d *DialogClientSession) reInviteMode(
 	mode string,
 	headers ...sip.Header,
 ) error {
+	contact := d.RemoteContact()
+	if contact == nil {
+		return sipgo.ErrDialogInviteNoContact
+	}
 	sdp, err := mediaHanshaker.onLocalSDP(ctx, false, mode)
 	if err != nil {
 		return err
@@ -704,7 +725,6 @@ func (d *DialogClientSession) reInviteMode(
 			d.dialogCallbacks.abortMedia()
 		}
 	}()
-	contact := d.RemoteContact()
 
 	req := sip.NewRequest(sip.INVITE, contact.Address)
 	req.AppendHeader(d.InviteRequest.Contact())
