@@ -29,6 +29,9 @@ type DialogServerSession struct {
 
 	mediaConf MediaConfig
 	closed    atomic.Uint32
+
+	// reInviteCSeq is CSeq of last re-INVITE answered with 200. Zero means none
+	reInviteCSeq atomic.Uint32
 }
 
 func (d *DialogServerSession) Id() string {
@@ -300,7 +303,15 @@ func (d *DialogServerSession) ReadAck(req *sip.Request, tx sip.ServerTransaction
 		return errors.Join(err, e)
 	}
 
-	return d.DialogServerSession.ReadAck(req, tx)
+	err = d.DialogServerSession.ReadAck(req, tx)
+	if errors.Is(err, sipgo.ErrDialogInvalidCseq) {
+		// sipgo v1.7.6 accepts only ACK of initial INVITE
+		reInviteCSeq := d.reInviteCSeq.Load()
+		if cseq := req.CSeq(); cseq != nil && reInviteCSeq != 0 && cseq.SeqNo == reInviteCSeq {
+			return nil
+		}
+	}
+	return err
 }
 
 func (d *DialogServerSession) Hangup(ctx context.Context) error {
@@ -561,6 +572,7 @@ func (d *DialogServerSession) handleReInvite(req *sip.Request, tx sip.ServerTran
 		res := sip.NewResponseFromRequest(req, sip.StatusOK, "OK", localSDP)
 		res.AppendHeader(d.InviteResponse.Contact())
 		res.AppendHeader(sip.NewHeader("Content-Type", "application/sdp"))
+		d.reInviteCSeq.Store(req.CSeq().SeqNo)
 		if err := tx.Respond(res); err != nil {
 			d.dialogCallbacks.abortMedia()
 			return err

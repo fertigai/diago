@@ -14,6 +14,7 @@ import (
 	"github.com/emiago/diago/media"
 	"github.com/emiago/sipgo"
 	"github.com/emiago/sipgo/sip"
+	"github.com/emiago/sipgo/siptest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -169,6 +170,59 @@ func TestIntegrationDialogServerReinvite(t *testing.T) {
 	require.NoError(t, err)
 
 	d.Hangup(context.TODO())
+}
+
+func TestIntegrationDialogServerReadAckReinvite(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	newDiago := func(port int) *Diago {
+		ua, _ := sipgo.NewUA()
+		t.Cleanup(func() { ua.Close() })
+		return NewDiago(ua, WithTransport(Transport{Transport: "udp", BindHost: "127.0.0.1", BindPort: port}))
+	}
+
+	answered := make(chan *DialogServerSession, 1)
+	err := newDiago(15078).ServeBackground(ctx, func(d *DialogServerSession) {
+		if _, err := d.Answer(AnswerOptions{}); err != nil {
+			t.Error(err)
+		}
+		answered <- d
+		<-d.Context().Done()
+	})
+	require.NoError(t, err)
+
+	uac := newDiago(15068)
+	require.NoError(t, uac.ServeBackground(ctx, func(*DialogServerSession) {}))
+	dialog, med, err := uac.Invite(ctx, sip.Uri{User: "uas", Host: "127.0.0.1", Port: 15078}, InviteOptions{})
+	require.NoError(t, err)
+	defer med.Close()
+	d := <-answered
+	require.Equal(t, sip.DialogStateConfirmed, d.LoadState())
+
+	cseq := d.InviteRequest.CSeq().SeqNo
+	readAck := func(seqNo uint32) error {
+		ack := sip.NewRequest(sip.ACK, d.InviteRequest.Recipient)
+		ack.AppendHeader(&sip.CSeqHeader{SeqNo: seqNo, MethodName: sip.ACK})
+		return d.ReadAck(ack, nil)
+	}
+	require.ErrorIs(t, readAck(cseq+1), sipgo.ErrDialogInvalidCseq)
+
+	reinvite := d.InviteRequest.Clone()
+	reinvite.CSeq().SeqNo = cseq + 1
+	tx := siptest.NewServerTxRecorder(reinvite)
+	require.NoError(t, d.handleReInvite(reinvite, tx))
+	require.Equal(t, sip.StatusOK, tx.Result()[0].StatusCode)
+
+	// A later request in the dialog, so that no sipgo version takes the ACK by its last CSeq
+	next := d.InviteRequest.Clone()
+	next.CSeq().SeqNo = cseq + 2
+	require.NoError(t, d.ReadRequest(next, nil))
+
+	require.NoError(t, readAck(cseq+1))
+	require.ErrorIs(t, readAck(cseq+3), sipgo.ErrDialogInvalidCseq)
+
+	require.NoError(t, dialog.Hangup(ctx))
 }
 
 func TestIntegrationDialogServerHoldUnholdKeepsAudio(t *testing.T) {
