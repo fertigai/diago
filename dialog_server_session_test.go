@@ -214,8 +214,13 @@ func TestIntegrationDialogServerReadAckReinvite(t *testing.T) {
 	require.NoError(t, d.handleReInvite(reinvite, tx))
 	require.Equal(t, sip.StatusOK, tx.Result()[0].StatusCode)
 
+	// A later request in the dialog, so that no sipgo version takes the ACK by its last CSeq
+	next := d.InviteRequest.Clone()
+	next.CSeq().SeqNo = cseq + 2
+	require.NoError(t, d.ReadRequest(next, nil))
+
 	require.NoError(t, readAck(cseq+1))
-	require.ErrorIs(t, readAck(cseq+2), sipgo.ErrDialogInvalidCseq)
+	require.ErrorIs(t, readAck(cseq+3), sipgo.ErrDialogInvalidCseq)
 
 	require.NoError(t, dialog.Hangup(ctx))
 }

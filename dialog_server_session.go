@@ -305,7 +305,7 @@ func (d *DialogServerSession) ReadAck(req *sip.Request, tx sip.ServerTransaction
 
 	err = d.DialogServerSession.ReadAck(req, tx)
 	if errors.Is(err, sipgo.ErrDialogInvalidCseq) {
-		// sipgo accepts only ACK of initial INVITE
+		// sipgo v1.7.6 accepts only ACK of initial INVITE
 		reInviteCSeq := d.reInviteCSeq.Load()
 		if cseq := req.CSeq(); cseq != nil && reInviteCSeq != 0 && cseq.SeqNo == reInviteCSeq {
 			return nil
